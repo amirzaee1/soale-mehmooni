@@ -110,6 +110,11 @@ button:focus-visible, a:focus-visible { outline: 3px solid var(--teal); outline-
 .card2 div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 14px; border-radius: 14px; background: rgba(0,0,0,.22); }
 .card2 span { font-size: 14px; color: var(--mute); }
 .card2 b { font-size: 20px; font-weight: 900; }
+.card2 input:not([type=checkbox]), .card2 button { font: inherit; padding: 12px; border-radius: 12px; border: 0; }
+.card2 button { background: var(--leaf); color: var(--ink); font-weight: 900; }
+.card2 button:disabled { opacity: .6; }
+.card2 .consent { font-size: 13px; line-height: 1.8; color: var(--mute); }
+.card2 p { margin: 0; font-size: 14px; }
 .card2 .phone { font-size: clamp(20px, 6vw, 26px); font-weight: 900; letter-spacing: .02em; white-space: nowrap; font-variant-numeric: tabular-nums; user-select: all; -webkit-user-select: all; }
 .msg { margin: 0; padding: 12px 14px; border-radius: 14px; background: rgba(0,0,0,.25); font-size: 15px; line-height: 1.9; user-select: all; -webkit-user-select: all; }
 .row { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -324,23 +329,48 @@ function showFinal() {
       '<h3></h3><p class="line"></p>' +
       '<div class="cta">' +
         '<div class="h" style="text-align:center">مشاوره‌ی رایگان<small>بدونِ اجبار به خرید</small></div>' +
-        '<div class="card2">' +
-          '<div><span>اسم</span><b id="cname"></b></div>' +
-          '<div><span>شماره</span><bdi class="phone" dir="ltr" id="phone"></bdi></div>' +
-        '</div>' +
+        '<form class="card2" id="lead" novalidate>' +
+          '<input id="ln" maxlength="80" autocomplete="name" placeholder="اسم">' +
+          '<input id="lp" inputmode="tel" dir="ltr" maxlength="20" autocomplete="tel" placeholder="۰۹۱۲ ۳۴۵ ۶۷۸۹">' +
+          '<p class="consent">با زدن دکمه‌ی ثبت: اجازه می‌دهم مشاوری که این لینک را برایم فرستاده، فقط برای همین مشاوره با من تماس بگیرد یا پیام بدهد.</p>' +
+          '<button type="submit" id="ls">ثبت برای مشاوره‌ی رایگان</button><p id="lm" role="alert"></p>' +
+        '</form>' +
       '</div>' +
       '<div class="more"><button type="button" id="again">دوباره ببین</button><button type="button" id="toOther"></button><button type="button" id="toHome">همه‌ی قصه‌ها</button></div>' +
     '</div>';
   f.querySelector("h3").textContent = r.head;
   f.querySelector(".line").textContent = r.line;
-  $("phone").textContent = digits ? fa(shown) : "—";
-  $("cname").textContent = CONTACT.name || "—";
+  $("lead").addEventListener("submit", sendLead);
   $("again").addEventListener("click", () => openStory(key, true));
   $("toOther").textContent = "قصه‌ی «" + story.otherName + "»";
   $("toOther").addEventListener("click", () => openStory(story.other, true));
   $("toHome").addEventListener("click", home);
   if (ONLY) { $("toOther").hidden = true; $("toHome").hidden = true; }
   f.hidden = false;
+}
+
+// T203: the visitor's name and phone go to NEXA, to the member whose link this is (?ref=)
+let leadId = "", leadBody = "";
+async function sendLead(e) {
+  e.preventDefault();
+  const m = $("lm"), b = $("ls"), name = $("ln").value.trim();
+  const phone = $("lp").value.replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/\D/g, "");
+  if (name.length < 2 || !/^(0?9\d{9}|989\d{9}|00989\d{9})$/.test(phone)) { m.textContent = "اسم و شماره‌ی موبایل رو درست بنویس."; return; }
+  let ref = "";
+  try { ref = (new URLSearchParams(location.search).get("ref") || "").trim(); } catch (x) {}
+  b.disabled = true; m.textContent = "در حال ثبت…";
+  try {
+    const lead = { ...(/^nxl-[A-Za-z0-9_-]{43}$/.test(ref) || /^NEXA-[A-Za-z0-9-]{1,59}$/i.test(ref) ? { referralCode: ref } : {}),
+      name, phone, contactConsent: true, summaries: [{ title: "قصه‌ای که دید", priority: story.title }, ...trailSummaries()] };
+    const key = JSON.stringify(lead);
+    if (key !== leadBody) { leadId = crypto.randomUUID(); leadBody = key; }   // changed answers = a new request; a retry keeps its id
+    const r = await fetch("https://nexa-net.app/external-leads/soale-mehmooni", {
+      method: "POST", mode: "cors", credentials: "omit", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...lead, sourceLeadId: leadId }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw r.status;
+    $("lead").innerHTML = "<b>ثبت شد ✓ به‌زودی باهات تماس می‌گیرن.</b>";
+  } catch (x) { m.textContent = x === 429 ? "چند بار پشت‌سرهم تلاش شد؛ چند دقیقه دیگه امتحان کن." : x === 422 || x === 400 ? "اسم و شماره‌ی موبایل رو یه بار دیگه بررسی کن." : "ثبت نشد؛ دوباره امتحان کن."; b.disabled = false; }
 }
 
 function copy(text, btn) {
@@ -373,6 +403,32 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && story) h
 const h = location.hash.replace("#", "");
 if (ONLY) { $("close").hidden = true; openStory(ONLY, false); }
 else if (STORIES[h]) openStory(h, false);
+// T203: every button the visitor taps before the form (labels only, never typed text) goes to NEXA with the answers
+const TRAIL = [];
+document.addEventListener('click', (e) => {
+  const el = e.target && e.target.closest ? e.target.closest('button, a, [role="button"]') : null;
+  if (!el || el.closest('form')) return;
+  const t0 = (el.getAttribute('aria-label') || el.textContent || '').normalize('NFKC').replace(/[<>\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim(); const t = [...t0].slice(0, 30).join('');
+  if (!t) return;
+  const last = TRAIL[TRAIL.length - 1];
+  if (last && last.t === t) last.n += 1; else TRAIL.push({ t, n: 1 });
+}, true);
+let trailSnap = null;
+// up to 4 summaries of ≤160 characters; taken once, so a retry sends the same body
+function trailSummaries() {
+  if (trailSnap) return trailSnap;
+  const parts = []; let cur = '';
+  for (const x of TRAIL) {
+    const w = x.n > 1 ? x.t + ' ×' + x.n : x.t;
+    const next = cur ? cur + '، ' + w : w;
+    if ([...next].length <= 160) { cur = next; continue; }
+    parts.push(cur); cur = w;
+    if (parts.length === 4) { cur = ''; break; }
+  }
+  if (cur) parts.push(cur);
+  trailSnap = parts.map((p, i) => ({ title: 'کلیک‌ها ' + '۱۲۳۴'[i], priority: p }));
+  return trailSnap;
+}
 </script>
 
 </body>
